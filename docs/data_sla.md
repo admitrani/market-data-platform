@@ -108,8 +108,8 @@ Controls:
 - no Cloud Composer
 - no automatic Terraform apply in CI
 - BigQuery queries use maximum_bytes_billed
-- dbt CI writes to isolated ci dataset
-- cloud-touching workflows are manual or path-scoped
+- manual BigQuery dbt builds write to an isolated ci dataset
+- cloud-touching workflows require manual dispatch on main
 - branch protection requires cloud-safe quality checks before merge
 
 ## Incident Response

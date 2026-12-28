@@ -37,10 +37,15 @@ with source_data as (
     from {{ ref("int_klines_normalized") }}
 
     {% if is_incremental() %}
-        where open_time_utc >= (
-            select coalesce(max(open_time_utc), timestamp('1900-01-01'))
-            from {{ this }}
-        )
+        where
+            open_time_utc >= (
+                select coalesce(max(open_time_utc), timestamp('1900-01-01'))
+                from {{ this }}
+            )
+            or loaded_at >= (
+                select coalesce(max(loaded_at), timestamp('1900-01-01'))
+                from {{ this }}
+            )
     {% endif %}
 
 )

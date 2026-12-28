@@ -1,5 +1,5 @@
 # CI/CD Notes
 
-This repository uses GitHub Actions for local quality gates, dbt CI, Terraform plan validation, and GCP authentication through Workload Identity Federation.
+GitHub Actions runs local Python, dbt, SQL, Terraform and Docker Compose checks without cloud credentials. The required `dbt CI` check detects changes anywhere under `dbt/`, plus configuration and dependency changes, then parses the project and lints SQL using offline Jinja rendering.
 
-Required PR checks are intentionally limited to cloud-safe checks. Cloud-touching workflows remain manual or path-scoped to control costs on the GCP free plan.
+Cloud-touching workflows run only through explicit manual dispatch on `main`: the BigQuery dbt build, Terraform plan and authentication smoke test. The dbt build uses an isolated `ci` dataset and a query byte cap. Pull request jobs do not request an OIDC token.

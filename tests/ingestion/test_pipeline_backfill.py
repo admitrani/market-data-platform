@@ -1,12 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 import pytest
 
 from ingestion.models import Kline
-from ingestion.pipeline import BackfillRequest, IngestionPipeline, _utc_date_start_ms
+from ingestion.pipeline import (
+    BackfillRequest,
+    IncrementalRequest,
+    IngestionPipeline,
+    _utc_date_start_ms,
+)
+from ingestion.state.watermark import Watermark
 from ingestion.storage.gcs_raw import GCSWriteResult, RawPartitionSpec
 
 SAMPLE_KLINE = [
@@ -54,6 +61,12 @@ class FakeClient:
             }
         )
         return [make_kline(start_ms)]
+
+
+class FullDayClient(FakeClient):
+    def fetch_klines(self, symbol, interval, start_ms, end_ms, limit=1000):
+        super().fetch_klines(symbol, interval, start_ms, end_ms, limit)
+        return [make_kline(start_ms + h * 3_600_000) for h in range(24)]
 
 
 class FakeWriter:
@@ -201,7 +214,7 @@ class FakeWatermarkStore:
 
 
 def test_incremental_uses_bootstrap_date_when_no_watermark() -> None:
-    client = FakeClient()
+    client = FullDayClient()
     writer = FakeWriter()
     watermark_store = FakeWatermarkStore()
 
@@ -212,7 +225,7 @@ def test_incremental_uses_bootstrap_date_when_no_watermark() -> None:
     )
 
     result = pipeline.run_incremental(
-        __import__("ingestion.pipeline", fromlist=["IncrementalRequest"]).IncrementalRequest(
+        IncrementalRequest(
             source="binance_spot",
             dataset="klines",
             symbol="BTCUSDT",
@@ -224,16 +237,13 @@ def test_incremental_uses_bootstrap_date_when_no_watermark() -> None:
 
     assert result.start_date_used == date(2024, 1, 1)
     assert result.partitions_written == 2
-    assert result.rows_written == 2
+    assert result.rows_written == 48
     assert result.watermark_before is None
     assert result.watermark_after is not None
     assert len(watermark_store.writes) == 1
 
 
 def test_incremental_noops_when_watermark_is_after_end_date() -> None:
-    from ingestion.pipeline import IncrementalRequest
-    from ingestion.state.watermark import Watermark
-
     client = FakeClient()
     writer = FakeWriter()
     watermark_store = FakeWatermarkStore(
@@ -244,6 +254,7 @@ def test_incremental_noops_when_watermark_is_after_end_date() -> None:
             interval="1h",
             last_open_time_ms=_utc_date_start_ms(date(2024, 1, 1)) + 23 * 3_600_000,
             updated_at=datetime(2024, 1, 2),
+            complete_day=True,
         )
     )
 
@@ -270,3 +281,107 @@ def test_incremental_noops_when_watermark_is_after_end_date() -> None:
     assert len(client.calls) == 0
     assert len(writer.calls) == 0
     assert len(watermark_store.writes) == 0
+
+
+def incremental_request(end_date=date(2024, 1, 2)):
+    return IncrementalRequest(
+        source="binance_spot",
+        dataset="klines",
+        symbol="BTCUSDT",
+        interval="1h",
+        bootstrap_start_date=date(2024, 1, 1),
+        end_date=end_date,
+    )
+
+
+@pytest.mark.parametrize("last_hour", [11, 23])
+def test_incremental_rewrites_legacy_partial_watermark_day(last_hour) -> None:
+    start = _utc_date_start_ms(date(2024, 1, 1))
+    store = FakeWatermarkStore(
+        Watermark(
+            "binance_spot",
+            "klines",
+            "BTCUSDT",
+            "1h",
+            start + last_hour * 3_600_000,
+            datetime(2024, 1, 1),
+        )
+    )
+    writer = FakeWriter()
+    client = FullDayClient()
+    pipeline = IngestionPipeline(client, writer, store)
+
+    result = pipeline.run_incremental(incremental_request())
+
+    assert result.start_date_used == date(2024, 1, 1)
+    assert client.calls[0]["start_ms"] == start
+    assert len(writer.calls[0]["rows"]) == 24
+    assert result.rows_written == 48
+    assert store.watermark.last_open_time_ms == start + 47 * 3_600_000
+    assert store.watermark.complete_day is True
+
+
+@pytest.mark.parametrize("missing_hour", [0, 12, 23, None])
+def test_incremental_never_advances_past_incomplete_day(missing_hour) -> None:
+    incomplete_start = _utc_date_start_ms(date(2024, 1, 2))
+
+    class IncompleteClient(FullDayClient):
+        def fetch_klines(self, symbol, interval, start_ms, end_ms, limit=1000):
+            rows = super().fetch_klines(symbol, interval, start_ms, end_ms, limit)
+            if start_ms == incomplete_start:
+                return (
+                    []
+                    if missing_hour is None
+                    else [row for i, row in enumerate(rows) if i != missing_hour]
+                )
+            return rows
+
+    store = FakeWatermarkStore()
+    writer = FakeWriter()
+    client = IncompleteClient()
+    pipeline = IngestionPipeline(client, writer, store)
+
+    result = pipeline.run_incremental(incremental_request(date(2024, 1, 3)))
+
+    assert result.partitions_written == 1
+    assert len(client.calls) == 2
+    assert len(writer.calls) == 1
+    assert store.watermark.last_open_time_ms == incomplete_start - 3_600_000
+
+    recovered = IngestionPipeline(FullDayClient(), writer, store).run_incremental(
+        incremental_request(date(2024, 1, 3))
+    )
+    assert recovered.start_date_used == date(2024, 1, 2)
+    assert recovered.partitions_written == 2
+    assert recovered.rows_written == 48
+    assert store.watermark.last_open_time_ms == incomplete_start + 47 * 3_600_000
+
+
+def test_incomplete_watermark_day_is_not_overwritten_or_advanced() -> None:
+    start = _utc_date_start_ms(date(2024, 1, 1))
+    before = Watermark(
+        "binance_spot", "klines", "BTCUSDT", "1h", start + 11 * 3_600_000, datetime(2024, 1, 1)
+    )
+    store = FakeWatermarkStore(before)
+    writer = FakeWriter()
+    result = IngestionPipeline(FakeClient(), writer, store).run_incremental(incremental_request())
+    assert result.start_date_used == date(2024, 1, 1)
+    assert result.watermark_after == before
+    assert not store.writes
+    assert not writer.calls
+
+
+def test_incremental_does_not_ingest_an_open_utc_day() -> None:
+    today = datetime.now(UTC).date()
+    request = replace(incremental_request(today), bootstrap_start_date=today)
+    client, writer, store = FullDayClient(), FakeWriter(), FakeWatermarkStore()
+    result = IngestionPipeline(client, writer, store).run_incremental(request)
+    assert result.partitions_written == 0
+    assert not client.calls
+    assert not store.writes
+
+
+def test_incremental_rejects_an_api_limit_smaller_than_one_day() -> None:
+    pipeline = IngestionPipeline(FakeClient(), FakeWriter(), FakeWatermarkStore())
+    with pytest.raises(ValueError, match="at least 24"):
+        pipeline.run_incremental(replace(incremental_request(), limit=23))

@@ -52,7 +52,7 @@ source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 
 # Use placeholder identifiers for offline validation.
-make lint test dbt-parse PROJECT_ID=portfolio-demo RAW_BUCKET=portfolio-demo-raw
+make lint test dbt-parse sql-lint PROJECT_ID=portfolio-demo RAW_BUCKET=portfolio-demo-raw
 ```
 
 Optional infrastructure and container configuration checks require Terraform and Docker Compose:
@@ -69,7 +69,7 @@ For the end-to-end cloud workflow, configure your own GCP project, storage bucke
 
 - **Incremental, recoverable ingestion.** Partitioned Parquet storage, watermarks, explicit backfill windows, and deduplication make loads repeatable.
 - **Reliable warehouse models.** SQL transformations enforce schema, uniqueness, relationships, continuity, and market-data quality rules.
-- **Controlled release checks.** GitHub Actions runs lint, tests, dbt parse, Terraform validation, and Docker Compose configuration checks. Cloud dbt builds use an isolated CI dataset; Terraform applies are not automated.
+- **Controlled release checks.** GitHub Actions runs lint, tests, dbt parse, SQL lint, Terraform validation, and Docker Compose configuration checks. Cloud dbt builds use an isolated CI dataset and run only on manual dispatch from main; Terraform applies are not automated.
 - **Secure and cost-aware infrastructure.** Workload Identity Federation avoids committed service-account keys, with bounded BigQuery query costs and local Airflow orchestration.
 
 ## Repository map

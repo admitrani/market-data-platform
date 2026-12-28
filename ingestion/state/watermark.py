@@ -36,6 +36,7 @@ class Watermark:
     interval: str
     last_open_time_ms: int
     updated_at: datetime
+    complete_day: bool = False
 
     def to_json(self) -> str:
         payload = asdict(self)
@@ -52,6 +53,7 @@ class Watermark:
             interval=payload["interval"],
             last_open_time_ms=int(payload["last_open_time_ms"]),
             updated_at=datetime.fromisoformat(payload["updated_at"]),
+            complete_day=payload.get("complete_day", False) is True,
         )
 
 
@@ -128,6 +130,7 @@ def new_watermark(
     symbol: str,
     interval: str,
     last_open_time_ms: int,
+    complete_day: bool = False,
 ) -> Watermark:
     return Watermark(
         source=source,
@@ -136,4 +139,5 @@ def new_watermark(
         interval=interval,
         last_open_time_ms=last_open_time_ms,
         updated_at=datetime.now(UTC),
+        complete_day=complete_day,
     )

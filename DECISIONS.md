@@ -311,7 +311,7 @@ Benefits:
 
 ### Consequences
 
-GitHub Actions authenticates using OIDC and a dedicated `github-actions-ci` service account.
+Only explicitly dispatched cloud jobs on `main` authenticate using OIDC and a dedicated `github-actions-ci` service account. Pull request checks run without cloud credentials.
 
 ---
 
