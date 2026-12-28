@@ -1,238 +1,88 @@
 # Market Data Platform
 
-Cloud-based market data platform for ingesting, transforming, validating, and serving financial market data on GCP.
+An end-to-end data platform on Google Cloud for ingesting historical and incremental hourly market data, transforming it into validated datasets, and serving analytics and research.
 
-## Overview
+**Python · SQL · GCS · BigQuery · dbt · Airflow · Docker · Terraform · GitHub Actions**
 
-The platform ingests hourly market data with Python, stores raw data in Google Cloud Storage and BigQuery, and transforms it with dbt into analytics-ready datasets.
+## Project highlights
 
-Airflow orchestrates ingestion, warehouse loading, transformations, data-quality checks, and cost validation. Terraform manages the GCP infrastructure, while GitHub Actions provides automated quality gates and controlled cloud validation.
-
-The current implementation is a cost-controlled development and portfolio environment built around a historical market-data backfill, not a live production trading feed.
+- Incremental Python ingestion from the Binance REST API, with historical backfills, retries, and duplicate-free reprocessing.
+- 10 dbt models across staging, intermediate, and mart layers, including 87 automated data-quality tests in the May 2026 validation run.
+- Airflow orchestration for ingestion, loading, transformation, quality checks, and recovery.
+- Terraform-managed GCP infrastructure, keyless CI authentication, and explicit BigQuery cost limits.
+- Curated BigQuery serving views for Looker Studio dashboards and downstream research.
 
 ## Architecture
 
-```text
-External APIs
-      │
-      ▼
-Python Ingestion
-      │
-      ▼
-Google Cloud Storage
-      │
-      ▼
-BigQuery Raw
-      │
-      ▼
-dbt
-      │
-      ├── Staging
-      ├── Intermediate
-      └── Marts
-            │
-            ▼
-     Serving Views
-            │
-            ▼
- Dashboards / ML / Research
+```mermaid
+flowchart LR
+    A[Binance REST API] --> B[Python ingestion]
+    B --> C[GCS · raw Parquet]
+    C --> D[BigQuery · raw]
+    D --> E[dbt · staging]
+    E --> F[dbt · intermediate]
+    F --> G[dbt · marts]
+    G --> H[Serving views]
+    H --> I[Looker Studio]
+    H --> J[ML and research]
 ```
 
-Supporting layers:
+| Supporting component | Responsibility |
+| --- | --- |
+| Airflow | Scheduling, dependencies, retries, and validation |
+| Docker Compose | Reproducible local orchestration environment |
+| Terraform | GCS, BigQuery, IAM, and infrastructure configuration |
+| GitHub Actions | Code checks, isolated dbt validation, and Terraform planning |
 
-```text
-Airflow         → pipeline orchestration, retries and validation
-Docker          → reproducible local orchestration environment
-Terraform       → GCP infrastructure
-GitHub Actions  → CI/CD and cloud validation
-```
+See the [architecture](ARCHITECTURE.md) and [design decisions](DECISIONS.md) for implementation details.
 
-For the full architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
+## Validated analytics output
 
-Key architectural decisions are documented in [DECISIONS.md](DECISIONS.md).
+The end-to-end validation used a controlled historical BTC/USDT backfill. The serving marts expose prices, hourly returns, rolling volatility, daily summaries, and pipeline status. Raw and feature-mart row counts matched, the return and rolling-window checks passed, and the warehouse models were validated with automated dbt tests.
 
-## Key Capabilities
+See the [documented end-to-end validation](docs/phase_4_orchestration.md#final-validated-state) and [serving dashboard](docs/serving_dashboard.md) for concrete results.
 
-- Python ingestion for historical backfills and incremental market-data loads.
-- Raw storage in Google Cloud Storage with analytical datasets in BigQuery.
-- dbt models across staging, intermediate, and mart layers with automated data-quality testing.
-- Airflow orchestration for ingestion, loading, transformation, freshness checks, validation, and cost monitoring.
-- Docker-based local Airflow environment with PostgreSQL metadata storage.
-- Terraform-managed GCP infrastructure and remote state.
-- GitHub Actions for code quality, dbt CI, Terraform planning, and GCP authentication checks.
-- Keyless GitHub-to-GCP authentication using Workload Identity Federation.
-- BigQuery usage limits and cloud-safe CI workflows to keep infrastructure costs controlled.
-- Curated serving views for dashboards and downstream ML or research workflows.
-- Lightweight observability for freshness, data coverage, and BigQuery usage.
+## Local quick start
 
-## Tech Stack
-
-Python · SQL · GCP · Google Cloud Storage · BigQuery · dbt · Airflow · Docker · Terraform · GitHub Actions
-
-## Local Development
-
-The Makefile is the main development interface.
-
-Common cloud-safe commands:
+Python 3.11 is used in CI. The following checks run without Google Cloud authentication or provisioning:
 
 ```bash
-make lint
-make test
-make dbt-parse
-make sql-lint
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+
+# Use placeholder identifiers for offline validation.
+make lint test dbt-parse PROJECT_ID=portfolio-demo RAW_BUCKET=portfolio-demo-raw
+```
+
+Optional infrastructure and container configuration checks require Terraform and Docker Compose:
+
+```bash
 make terraform-check
+test -f .env || cp .env.example .env
 make docker-check
-make quality-cloud-safe
 ```
 
-Cloud-touching commands are intentionally separate:
+For the end-to-end cloud workflow, configure your own GCP project, storage bucket, and credentials, then follow the [Airflow runbook](docs/phase_4_orchestration.md) and [infrastructure setup](ARCHITECTURE.md). Cloud-running targets are separate from the local checks.
 
-```bash
-make dbt-ci-build
-make ingest-backfill
-make ingest-incremental
-make load-bq-raw
-make dbt-build
-```
+## Engineering decisions
 
-The full local development pipeline can be executed with:
+- **Incremental, recoverable ingestion.** Partitioned Parquet storage, watermarks, explicit backfill windows, and deduplication make loads repeatable.
+- **Reliable warehouse models.** SQL transformations enforce schema, uniqueness, relationships, continuity, and market-data quality rules.
+- **Controlled release checks.** GitHub Actions runs lint, tests, dbt parse, Terraform validation, and Docker Compose configuration checks. Cloud dbt builds use an isolated CI dataset; Terraform applies are not automated.
+- **Secure and cost-aware infrastructure.** Workload Identity Federation avoids committed service-account keys, with bounded BigQuery query costs and local Airflow orchestration.
 
-```bash
-make phase4-dev
-```
-
-## CI/CD
-
-GitHub Actions is used for automated quality gates, controlled cloud validation, and infrastructure planning.
-
-| Workflow | Trigger | Cloud access | Purpose |
-|---|---|---:|---|
-| CI | push / pull request | No | Python lint, unit tests, dbt parse, SQLFluff, Terraform validation, Docker Compose validation |
-| dbt CI | manual | BigQuery `ci` dataset | Build and test dbt models in an isolated CI dataset |
-| Terraform Plan | manual / Terraform PR changes | GCS remote state | Validate infrastructure changes without applying them |
-| GCP Auth Smoke Test | manual | IAM / OIDC only | Validate GitHub Actions authentication to GCP |
-
-The `main` branch is protected. Changes go through pull requests and must pass the required cloud-safe quality checks before merge.
-
-Cloud-touching workflows are kept manual or path-scoped to avoid unnecessary GCP usage.
-
-## Infrastructure & Security
-
-Cloud infrastructure is managed with Terraform.
-
-Provisioned resources include:
-
-- Google Cloud Storage for raw market data.
-- Google Cloud Storage for Terraform remote state.
-- BigQuery datasets for raw, staging, intermediate, mart, and CI workloads.
-- Dedicated service accounts for pipeline and CI workloads.
-- IAM bindings managed through Terraform.
-- Secret Manager for sensitive configuration.
-
-GitHub Actions authenticates to GCP through Workload Identity Federation rather than committed service-account JSON keys.
-
-Terraform CI runs `plan`, but never automatically runs `apply`.
-
-## Cost Guardrails
-
-The project is designed to operate within a constrained GCP development budget.
-
-Controls include:
-
-- No always-on managed compute services.
-- No Cloud Composer.
-- No automatic Terraform apply in CI.
-- BigQuery queries use `maximum_bytes_billed`.
-- dbt CI writes to an isolated `ci` dataset.
-- Cloud-touching workflows are manual or path-scoped.
-- Required pull-request checks remain cloud-safe.
-
-## Orchestration
-
-Airflow runs locally through Docker Compose rather than Cloud Composer.
-
-The DAG separates the main pipeline stages:
+## Repository map
 
 ```text
-check_env
-   │
-   ▼
-unit_tests
-   │
-   ▼
-extract_load_gcs
-   │
-   ▼
-load_bq_raw
-   │
-   ▼
-dbt_run
-   │
-   ▼
-dbt_test
-   │
-   ▼
-dbt_source_freshness
-   │
-   ├── validate_raw
-   ├── validate_marts
-   └── cost_check
+ingestion/           Python ingestion
+warehouse/           BigQuery loading, validation, consumption queries
+dbt/                 SQL models, tests, and profiles
+orchestration/       Airflow DAGs
+infra/terraform/     Google Cloud infrastructure
+docker/              Airflow container setup
+tests/               Python unit and pipeline tests
+docs/                Runbooks, operational checks, and design notes
 ```
 
-The orchestration layer includes retries, execution timeouts, DAG timeouts, controlled historical backfills, and optional failure notifications.
-
-Historical backfills can request a full dbt refresh when older data is loaded after newer incremental data.
-
-See [docs/phase_4_orchestration.md](docs/phase_4_orchestration.md) for the full orchestration design and runbook.
-
-## Serving & Observability
-
-The mart layer exposes curated views for downstream consumption, including dashboard-ready datasets.
-
-The repository also includes lightweight operational checks for:
-
-- source freshness
-- market-data coverage
-- latest load status
-- rolling-window completeness
-- BigQuery usage and cost
-
-See:
-
-- [Serving dashboard](docs/serving_dashboard.md)
-- [Data SLA](docs/data_sla.md)
-- [Observability](docs/observability.md)
-
-## Project Structure
-
-```text
-ingestion/        # Python ingestion services
-warehouse/        # BigQuery loading and validation utilities
-dbt/              # dbt models, tests, documentation and lineage
-orchestration/    # Airflow DAGs
-infra/terraform/  # Terraform infrastructure-as-code
-docker/           # Docker images and runtime configuration
-tests/            # Python unit tests
-docs/             # Architecture, operations and portfolio documentation
-```
-
-## Documentation
-
-Additional documentation includes:
-
-- [ARCHITECTURE.md](ARCHITECTURE.md) - system architecture and infrastructure design
-- [DECISIONS.md](DECISIONS.md) - architectural decision records
-- [docs/phase_4_orchestration.md](docs/phase_4_orchestration.md) - Airflow orchestration and runbook
-- [docs/data_sla.md](docs/data_sla.md) - freshness, quality, and cost-control expectations
-- [docs/observability.md](docs/observability.md) - operational visibility and monitoring
-- [docs/scale_up_plan.md](docs/scale_up_plan.md) - how the platform could evolve at production scale
-- [docs/serving_dashboard.md](docs/serving_dashboard.md) - dashboard serving layer
-- [docs/trading_v2_integration.md](docs/trading_v2_integration.md) - downstream ML and research integration
-
-## Current Scope
-
-The current dataset is a historical development sample rather than a continuously running market feed.
-
-Airflow is deployed locally through Docker Compose, and the project intentionally avoids always-on managed orchestration and monitoring services to keep cloud costs low.
-
-The architecture is designed so those components can be replaced with managed production infrastructure without changing the core data model or pipeline structure.
+More: [dbt layer](docs/phase_3_dbt_layer.md) · [data SLA](docs/data_sla.md) · [observability](docs/observability.md) · [CI/CD](docs/ci_cd_notes.md) · [research integration](docs/trading_v2_integration.md).
