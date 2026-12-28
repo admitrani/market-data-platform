@@ -40,7 +40,7 @@ Current interval:
 1h
 ```
 
-The current dataset is a historical development/backfill sample, not a live trading feed.
+The research integration uses a historical market-data backfill.
 
 - open_time_utc is the actual market bar timestamp.
 - loaded_at is when the pipeline loaded the data.

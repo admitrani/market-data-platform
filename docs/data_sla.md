@@ -4,7 +4,7 @@
 
 This document defines the expected data availability, freshness, quality, and cost-control checks for the Market Data Platform.
 
-The current project is a development and portfolio environment, not a production trading feed.
+The SLA covers historical market-data backfills and the local Airflow workflow.
 
 ## Dataset Scope
 
@@ -125,9 +125,9 @@ If freshness or coverage checks fail:
 7. Inspect Airflow DAG logs if orchestration was used.
 8. Review BigQuery job history using make observability-cost.
 
-## Known Limitations
+## Operating configuration
 
-- Current dataset is a historical sample/backfill.
-- Current orchestration is local/Docker-based.
-- No production alerting system is configured yet.
-- No always-on scheduler is deployed to GCP to avoid unnecessary cost.
+- Historical market data is loaded through scheduled or controlled backfills.
+- Airflow runs locally with Docker Compose.
+- Failed tasks use the configured Slack callback or structured log output.
+- Cloud resources remain cost-controlled through explicit execution and query limits.

@@ -157,7 +157,7 @@ The project currently demonstrates:
 - local metadata DB
 - reproducible Makefile integration
 
-This is sufficient for portfolio and interview purposes without paying for managed Airflow infrastructure.
+Docker Compose makes the orchestration environment reproducible while avoiding recurring managed-service costs.
 
 ## Runbook
 
@@ -403,7 +403,7 @@ exception
 log_url
 ```
 
-If SLACK_WEBHOOK_URL is not set, the callback logs the same payload to stdout. This keeps the project safe for Git while still demonstrating production-style failure notification design.
+If SLACK_WEBHOOK_URL is not set, the callback logs the same payload to stdout. This keeps failure diagnostics available in both configured and local environments.
 
 No Slack secrets are committed to the repository.
 

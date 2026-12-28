@@ -2,7 +2,7 @@
 
 ## Objective
 
-This dashboard is designed as a lightweight serving layer for demonstrating the Market Data Platform.
+The dashboard provides a business-facing reporting layer for the Market Data Platform.
 
 It uses curated BigQuery marts and dashboard-specific dbt serving views.
 
@@ -26,11 +26,9 @@ Recommended dashboard views:
 - dashboard_daily_summary
 - dashboard_data_status
 
-## Current Demo Dataset Scope
+## Historical dataset scope
 
-The current dataset is a historical sample/backfill used for development and portfolio demonstration.
-
-It should not be presented as a live production feed.
+The dashboard uses a controlled historical market-data backfill.
 
 Key distinction:
 
@@ -102,18 +100,8 @@ The ingestion pipeline lands raw market data in GCS and BigQuery raw. dbt then t
 
 The dashboard uses a separate serving layer so that business-facing reporting does not directly depend on lower-level transformation models.
 
-The project is cost-controlled for a GCP free plan through BigQuery byte limits, manual cloud-touching workflows, and branch protection.
+The project controls cloud costs through BigQuery byte limits, explicit cloud workflows, and branch protection.
 
-## Looker Studio Report
+## Reproduce the reporting layer
 
-Dashboard URL:
-
-```text
-https://datastudio.google.com/reporting/f5658838-b5e3-4daa-967c-eedb8a17abdd/page/1HtyF
-```
-
-Access mode:
-
-```
-Restricted during development. Can be changed to link-view access for portfolio sharing.
-```
+Connect Looker Studio to the three BigQuery serving views above and configure the market overview, daily summary and data-quality pages. The views provide the data contract for each page.
