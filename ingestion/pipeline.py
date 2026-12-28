@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -10,6 +11,9 @@ from typing import Protocol
 from ingestion.models import Kline
 from ingestion.state.watermark import Watermark, new_watermark
 from ingestion.storage.gcs_raw import GCSWriteResult, RawPartitionSpec
+
+logger = logging.getLogger(__name__)
+HOUR_MS = 3_600_000
 
 
 class BinanceKlineClientLike(Protocol):
@@ -91,6 +95,9 @@ class IncrementalRequest:
         if self.interval != "1h":
             raise ValueError("Phase 1 CORE only supports interval='1h'")
 
+        if self.limit < 24:
+            raise ValueError("Incremental ingestion requires a limit of at least 24 hourly bars")
+
 
 @dataclass(frozen=True)
 class BackfillResult:
@@ -131,6 +138,11 @@ class IngestionPipeline:
     def run_backfill(self, request: BackfillRequest) -> BackfillResult:
         """Run an inclusive date-range backfill."""
 
+        return self._run_backfill(request, complete_days_only=False)
+
+    def _run_backfill(
+        self, request: BackfillRequest, *, complete_days_only: bool
+    ) -> BackfillResult:
         request.validate()
 
         outputs: list[GCSWriteResult] = []
@@ -139,6 +151,9 @@ class IngestionPipeline:
             start_ms = _utc_date_start_ms(partition_date)
             end_ms = _utc_date_start_ms(partition_date + timedelta(days=1)) - 1
 
+            if complete_days_only and partition_date >= datetime.now(UTC).date():
+                break
+
             rows = self.client.fetch_klines(
                 symbol=request.symbol,
                 interval=request.interval,
@@ -146,6 +161,12 @@ class IngestionPipeline:
                 end_ms=end_ms,
                 limit=request.limit,
             )
+
+            if complete_days_only:
+                expected = set(range(start_ms, end_ms + 1, HOUR_MS))
+                if len(rows) != len(expected) or {row.open_time_ms for row in rows} != expected:
+                    logger.warning("Incomplete hourly partition for %s; will retry", partition_date)
+                    break
 
             if not rows:
                 continue
@@ -177,7 +198,8 @@ class IngestionPipeline:
 
         Phase 1 uses daily partition semantics:
         - if no watermark exists, start from bootstrap_start_date
-        - if watermark exists, start from the day after the last completed partition
+        - replay legacy watermarks whose completeness was not verified
+        - only advance across contiguous, fully closed daily partitions
         """
 
         request.validate()
@@ -195,7 +217,13 @@ class IngestionPipeline:
         if watermark_before is None:
             start_date = request.bootstrap_start_date
         else:
-            start_date = _utc_date_from_ms(watermark_before.last_open_time_ms) + timedelta(days=1)
+            start_date = _utc_date_from_ms(watermark_before.last_open_time_ms)
+            if (
+                watermark_before.complete_day
+                and watermark_before.last_open_time_ms
+                == _utc_date_start_ms(start_date) + 23 * HOUR_MS
+            ):
+                start_date += timedelta(days=1)
 
         if start_date > request.end_date:
             return IncrementalResult(
@@ -208,7 +236,7 @@ class IngestionPipeline:
                 outputs=tuple(),
             )
 
-        backfill_result = self.run_backfill(
+        backfill_result = self._run_backfill(
             BackfillRequest(
                 source=request.source,
                 dataset=request.dataset,
@@ -217,7 +245,8 @@ class IngestionPipeline:
                 start_date=start_date,
                 end_date=request.end_date,
                 limit=request.limit,
-            )
+            ),
+            complete_days_only=True,
         )
 
         watermark_after: Watermark | None = watermark_before
@@ -231,6 +260,7 @@ class IngestionPipeline:
                 symbol=request.symbol,
                 interval=request.interval,
                 last_open_time_ms=max_open_time_ms,
+                complete_day=True,
             )
 
             self.watermark_store.write(watermark_after)

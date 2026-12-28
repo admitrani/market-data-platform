@@ -275,7 +275,7 @@ GitHub Actions
 Cloud-connected validation is separated from the required local quality gate:
 
 ```text
-dbt CI
+BigQuery dbt build (manual)
   → isolated BigQuery ci dataset
 
 Terraform Plan
@@ -289,7 +289,7 @@ The `main` branch is protected.
 
 Changes must go through pull requests and pass the required cloud-safe quality checks before merge.
 
-Cloud-touching workflows are manual or path-scoped to keep CI predictable and control cost.
+Cloud-touching workflows require manual dispatch on `main` to keep credentials out of pull request jobs and control cost.
 
 ## Serving Layer
 
@@ -351,7 +351,7 @@ Cost controls include:
 - no automatic Terraform apply in CI
 - BigQuery byte limits through `maximum_bytes_billed`
 - isolated `ci` dataset for dbt CI
-- manual or path-scoped cloud workflows
+- manual main-branch cloud workflows
 - cloud-safe required pull-request checks
 - lightweight observability instead of additional managed monitoring infrastructure
 

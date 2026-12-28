@@ -11,7 +11,7 @@ The current project is intentionally designed for:
 - GCP free-plan / free-trial cost control
 - no always-on compute
 - no Cloud Composer
-- manual or path-scoped cloud workflows
+- manual main-branch cloud workflows
 - BTCUSDT 1h sample/backfill scope
 - local Airflow orchestration
 

@@ -78,6 +78,7 @@ def test_write_and_read_watermark_roundtrip() -> None:
         interval="1h",
         last_open_time_ms=1704150000000,
         updated_at=datetime(2024, 1, 2, tzinfo=UTC),
+        complete_day=True,
     )
 
     store.write(original)
@@ -90,3 +91,12 @@ def test_write_and_read_watermark_roundtrip() -> None:
     )
 
     assert loaded == original
+
+
+def test_legacy_watermark_is_not_assumed_complete() -> None:
+    watermark = Watermark.from_json(
+        '{"source":"binance_spot","dataset":"klines","symbol":"BTCUSDT",'
+        '"interval":"1h","last_open_time_ms":1704150000000,'
+        '"updated_at":"2024-01-02T00:00:00+00:00"}'
+    )
+    assert watermark.complete_day is False

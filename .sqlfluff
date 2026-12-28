@@ -1,8 +1,11 @@
 [sqlfluff]
 dialect = bigquery
-templater = dbt
+templater = jinja
 max_line_length = 120
 exclude_rules = RF02, ST06
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
 
 [sqlfluff:templater:dbt]
 project_dir = dbt
